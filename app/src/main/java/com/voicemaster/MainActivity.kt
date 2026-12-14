@@ -51,6 +51,7 @@ class MainActivity : Activity() {
         addSlider(root, "lufs", "Loudness target", -20.0, -10.0, 1.0, s.lufs, "LUFS") { s.lufs = it }
         addSlider(root, "gap", "Clip အကြား pause", 0.0, 1.5, 0.1, s.gap, "စက္ကန့်") { s.gap = it }
         addSlider(root, "music", "Music volume (voice ထက်)", -35.0, -10.0, 1.0, s.musicDb, "dB") { s.musicDb = it }
+        addSlider(root, "pause", "Clip ထဲက တိတ်ဆိတ်ချိန် ဖြတ် (0=ပိတ်)", 0.0, 1.5, 0.1, s.maxPause, "စက္ကန့်") { s.maxPause = it }
 
         root.addView(TextView(this).apply { text = "" })
         btn("▶ နမူနာ ၂၀ စက္ကန့် နားထောင်") { start(true) }
