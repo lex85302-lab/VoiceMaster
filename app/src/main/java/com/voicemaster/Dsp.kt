@@ -152,11 +152,27 @@ object Dsp {
             if (over > 0) x[i] = (x[i] * 10.0.pow(-over * (1 - 1 / ratio) / 20)).toFloat()
         }
     }
+     fun shortenPauses(x: FloatArray, maxSec: Double, thr: Float = 0.008f): FloatArray {
+        val maxLen = (maxSec * SR).toInt()
+        val out = FloatList()
+        var run = 0
+        for (v in x) {
+            if (abs(v) < thr) {
+                run++
+                if (run <= maxLen) out.add(v)
+            } else {
+                run = 0
+                out.add(v)
+            }
+        }
+        return out.toArray()
+        }
 
     fun voiceChain(x0: FloatArray, srcSr: Int, s: Settings, preview: Boolean): FloatArray {
         var x = if (srcSr != SR) resample(x0, srcSr.toDouble() / SR) else x0
         if (preview) x = x.copyOf(min(x.size, 20 * SR))
         x = trimSilence(x)
+        if (s.maxPause > 0.0) x = shortenPauses(x, s.maxPause)
         normalizeActive(x)
         x = pitch(x, s.pitch)
         highpass(80.0).filt(x)
