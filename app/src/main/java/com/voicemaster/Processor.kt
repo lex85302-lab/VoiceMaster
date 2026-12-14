@@ -36,6 +36,23 @@ class FloatList {
 object Processor {
     @Volatile var cancel = false
 
+        private fun quietPoint(x: FloatArray, around: Int, sr: Int): Int {
+        val win = sr / 20
+        val from = max(win, around - 2 * sr)
+        val to = min(x.size - win, around + 2 * sr)
+        var best = around
+        var bestE = Double.MAX_VALUE
+        var i = from
+        while (i < to) {
+            var e = 0.0
+            var j = 0
+            while (j < win) { val v = x[i + j]; e += v * v; j += 8 }
+            if (e < bestE) { bestE = e; best = i + win / 2 }
+            i += win / 2
+        }
+        return best
+        }
+
     /** sink(samples, channels). Return = (sampleRate, channels) */
     fun decode(ctx: Context, uri: Uri, maxFrames: Long, sink: (ShortArray, Int) -> Unit): Pair<Int, Int> {
         val ex = MediaExtractor()
@@ -122,16 +139,27 @@ object Processor {
                         fl.add(sum / ch / 32768f)
                     }
                 }
-                val y = Dsp.voiceChain(fl.toArray(), sr, s, preview)
-                val mt = Dsp.LufsMeter()
-                for (v in y) mt.add(v)
-                val cl = mt.lufs()
-                if (cl > -60) {
-                    val cg = 10.0.pow((-20.0 - cl) / 20).coerceIn(0.1, 10.0).toFloat()
-                    for (i in y.indices) y[i] *= cg
+                                val all = fl.toArray()
+                val chunkLen = sr * 45
+                var pos = 0
+                while (pos < all.size) {
+                    check(!cancel) { "ရပ်လိုက်ပါပြီ" }
+                    var end = min(pos + chunkLen, all.size)
+                    end = if (all.size - end < sr * 10) all.size else quietPoint(all, end, sr)
+                    val piece = all.copyOfRange(pos, end)
+                    pos = end
+                    val y = Dsp.voiceChain(piece, sr, s, preview)
+                    val mt = Dsp.LufsMeter()
+                    for (v in y) mt.add(v)
+                    val cl = mt.lufs()
+                    if (cl > -60) {
+                        val cg = 10.0.pow((-20.0 - cl) / 20).coerceIn(0.1, 10.0).toFloat()
+                        for (i in y.indices) y[i] *= cg
+                    }
+                    for (v in y) out.writeFloat(v)
+                    voiceFrames += y.size
+                    if (preview) break
                 }
-                for (v in y) out.writeFloat(v)
-                voiceFrames += y.size
                 if (!preview) {
                     val g = (s.gap * Dsp.SR).toInt()
                     for (k in 0 until g) out.writeFloat(0f)
