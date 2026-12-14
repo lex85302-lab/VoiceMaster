@@ -22,7 +22,8 @@ data class Settings(
     var deess: Double = 0.4,
     var lufs: Double = -15.0,
     var gap: Double = 0.5,
-    var musicDb: Double = -20.0
+    var musicDb: Double = -20.0,
+    var maxPause: Double = 0.0
 )
 
 class FloatList {
@@ -122,6 +123,13 @@ object Processor {
                     }
                 }
                 val y = Dsp.voiceChain(fl.toArray(), sr, s, preview)
+                val mt = Dsp.LufsMeter()
+                for (v in y) mt.add(v)
+                val cl = mt.lufs()
+                if (cl > -60) {
+                    val cg = 10.0.pow((-20.0 - cl) / 20).coerceIn(0.1, 10.0).toFloat()
+                    for (i in y.indices) y[i] *= cg
+                }
                 for (v in y) out.writeFloat(v)
                 voiceFrames += y.size
                 if (!preview) {
