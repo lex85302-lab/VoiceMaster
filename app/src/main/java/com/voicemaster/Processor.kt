@@ -129,37 +129,52 @@ object Processor {
             for ((idx, uri) in list.withIndex()) {
                 check(!cancel) { "ရပ်လိုက်ပါပြီ" }
                 say("Voice ${idx + 1}/${list.size} ကို ပြင်နေပါတယ်…")
-                val fl = FloatList()
-                val maxF = if (preview) 40L * 48000 else Long.MAX_VALUE
-                val (sr, _) = decode(ctx, uri, maxF) { arr, ch ->
-                    val frames = arr.size / ch
-                    for (f in 0 until frames) {
-                        var sum = 0f
-                        for (c in 0 until ch) sum += arr[f * ch + c]
-                        fl.add(sum / ch / 32768f)
+                                val maxF = if (preview) 40L * 48000 else Long.MAX_VALUE
+                val tmp = File(ctx.cacheDir, "clip.pcm")
+                val (sr, _) = BufferedOutputStream(FileOutputStream(tmp), 1 shl 16).use { bos ->
+                    decode(ctx, uri, maxF) { arr, ch ->
+                        val frames = arr.size / ch
+                        val bb = ByteBuffer.allocate(frames * 2).order(ByteOrder.LITTLE_ENDIAN)
+                        for (f in 0 until frames) {
+                            var sum = 0
+                            for (c in 0 until ch) sum += arr[f * ch + c]
+                            bb.putShort((sum / ch).toShort())
+                        }
+                        bos.write(bb.array())
                     }
                 }
-                                val all = fl.toArray()
-                val chunkLen = sr * 45
-                var pos = 0
-                while (pos < all.size) {
-                    check(!cancel) { "ရပ်လိုက်ပါပြီ" }
-                    var end = min(pos + chunkLen, all.size)
-                    end = if (all.size - end < sr * 10) all.size else quietPoint(all, end, sr)
-                    val piece = all.copyOfRange(pos, end)
-                    pos = end
-                    val y = Dsp.voiceChain(piece, sr, s, preview)
-                    val mt = Dsp.LufsMeter()
-                    for (v in y) mt.add(v)
-                    val cl = mt.lufs()
-                    if (cl > -60) {
-                        val cg = 10.0.pow((-20.0 - cl) / 20).coerceIn(0.1, 10.0).toFloat()
-                        for (i in y.indices) y[i] *= cg
+                RandomAccessFile(tmp, "r").use { raf ->
+                    val totalS = raf.length() / 2
+                    val chunkLen = sr * 45L
+                    var pos = 0L
+                    while (pos < totalS) {
+                        check(!cancel) { "ရပ်လိုက်ပါပြီ" }
+                        val remain = totalS - pos
+                        val take = if (remain <= chunkLen + sr * 10L) remain
+                                   else min(remain, chunkLen + 2L * sr)
+                        val bytes = ByteArray((take * 2).toInt())
+                        raf.seek(pos * 2)
+                        raf.readFully(bytes)
+                        val sb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                        val piece = FloatArray(take.toInt()) { sb.get(it) / 32768f }
+                        val cut = if (take == remain) piece.size else quietPoint(piece, chunkLen.toInt(), sr)
+                        val seg = if (cut == piece.size) piece else piece.copyOfRange(0, cut)
+                        pos += seg.size
+                        val y = Dsp.voiceChain(seg, sr, s, preview)
+                        val mt = Dsp.LufsMeter()
+                        for (v in y) mt.add(v)
+                        val cl = mt.lufs()
+                        if (cl > -60) {
+                            val cg = 10.0.pow((-20.0 - cl) / 20).coerceIn(0.1, 10.0).toFloat()
+                            for (i in y.indices) y[i] *= cg
+                        }
+                        for (v in y) out.writeFloat(v)
+                        voiceFrames += y.size
+                        if (preview) break
                     }
-                    for (v in y) out.writeFloat(v)
-                    voiceFrames += y.size
-                    if (preview) break
                 }
+
+                
                 if (!preview) {
                     val g = (s.gap * Dsp.SR).toInt()
                     for (k in 0 until g) out.writeFloat(0f)
